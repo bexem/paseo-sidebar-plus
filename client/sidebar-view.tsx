@@ -717,6 +717,9 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
     }),
     [filtered, grouping, settings.sectionRowLimit, settings.sectionAgeLimitDays, now],
   );
+  const activeKey = active.workspace?.key ?? null;
+  /** The open workspace always shows, even past a section's cap. */
+  const alwaysVisible = useMemo(() => new Set(activeKey ? [activeKey] : []), [activeKey]);
   /** Collapsing a section also drops its "Show more", so it opens capped again. */
   const collapseControls: CollapseControls = useMemo(
     () => ({
@@ -766,6 +769,24 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
     return searching ? all.filter((project) => project.items.length > 0) : all;
   }, [grouped, groupsDoc.projectOrder, pinned, manualSort, workspaceOrders, searching]);
   /**
+   * The rows each project shows with the cap applied. The view renders these, and drag targets use their
+   * keys, so a drop index matches what is on screen rather than the full list with hidden rows mixed in.
+   */
+  const cappedProjects = useMemo(() => {
+    const map = new Map<string, { items: readonly WorkspaceRef[]; keys: string[]; hidden: number }>();
+    for (const project of projects) {
+      const key = String(project.key);
+      const capped = capSectionItems(project.items, (reference) => reference.key, {
+        ...capLimits,
+        activity,
+        alwaysVisible,
+        revealed: reveal.has(key),
+      });
+      map.set(key, { items: capped.visible, keys: capped.visible.map((reference) => reference.key), hidden: capped.hidden });
+    }
+    return map;
+  }, [projects, capLimits, activity, alwaysVisible, reveal]);
+  /**
    * As in Paseo, pinned workspaces stay in the Pinned section. Status sections follow Paseo's order;
    * label sections are alphabetical with Unlabelled last. Empty sections are left out.
    */
@@ -792,10 +813,6 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
         a.key === UNLABELLED_SECTION ? 1 : b.key === UNLABELLED_SECTION ? -1 : a.title.localeCompare(b.title),
       );
   }, [grouping, sectionGroups, pinned, t]);
-  const projectItems = useMemo(
-    () => new Map(projects.map((project) => [String(project.key), project.items.map((reference) => reference.key)])),
-    [projects],
-  );
   /** Full orders, before filters, so a drag made while filtered keeps the hidden items' places. */
   const fullProjectOrder = (projectKey: string): string[] => {
     const project = unfiltered.find((entry) => String(entry.key) === projectKey);
@@ -868,11 +885,11 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
     },
     pinnedKeys: pinned.map((reference) => reference.key),
     projectKeys: containerProjectKeys,
-    workspaceKeys: (projectKey) => projectItems.get(projectKey) ?? [],
+    workspaceKeys: (projectKey) => cappedProjects.get(projectKey)?.keys ?? [],
     onDrop: (item: DragItem, target: DropTarget) => {
       if (item.kind === "workspace" && target.kind === "position") {
         // Saves the displayed order (pinned rows excluded), which also drops archived workspaces.
-        const keys = projectItems.get(item.projectKey) ?? [];
+        const keys = cappedProjects.get(item.projectKey)?.keys ?? [];
         void setProjectOrder(
           item.projectKey,
           mergeVisibleOrder(fullProjectOrder(item.projectKey), moveKey(keys, item.key, target.index)),
@@ -909,9 +926,6 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
     },
   });
   const pressProps = dragPressProps(drag);
-  const activeKey = active.workspace?.key ?? null;
-  /** The open workspace always shows, even past a section's cap. */
-  const alwaysVisible = useMemo(() => new Set(activeKey ? [activeKey] : []), [activeKey]);
   /**
    * Where a workspace's row renders (the first label section in label grouping); null when it is not listed.
    * Used for the open workspace and for the latest one.
@@ -1031,19 +1045,14 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
         lineHeight={metrics.primaryLineHeight}
       />
     );
-    const capped = capSectionItems(project.items, (reference) => reference.key, {
-      ...capLimits,
-      activity,
-      alwaysVisible,
-      revealed: reveal.has(key),
-    });
+    const capped = cappedProjects.get(key) ?? { items: project.items, keys: [], hidden: 0 };
     const body = collapsed ? null : project.items.length === 0 ? (
       projectRef ? (
         <NewWorkspaceRow onPress={() => navigation.openProject(projectRef)} theme={theme} metrics={metrics} />
       ) : null
     ) : (
       <>
-        {capped.visible.map((reference) => {
+        {capped.items.map((reference) => {
           const row = (
             <WorkspaceRow
               key={reference.key}
