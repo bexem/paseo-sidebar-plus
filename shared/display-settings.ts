@@ -143,7 +143,7 @@ export const displaySettings = defineSettings({
     title: z.enum(TITLE_SOURCES).default("title"),
     grouping: z.enum(GROUPINGS).default("project").catch("project"),
     checksDisplay: z.enum(CHECKS_DISPLAYS).default("iconAndText"),
-    // `catch`: a stored "manual" value from before the Manual order switch falls back to the default.
+    // `catch`: a stored "manual" value from before Manual moved into the Order row falls back to the default.
     sort: z.enum(SORT_ORDERS).default("created").catch("created"),
     /** Drag workspaces into a saved order per project; workspaces not yet dragged keep their `sort` slot. */
     manualOrder: z.boolean().default(false),
@@ -153,6 +153,8 @@ export const displaySettings = defineSettings({
     showHosts: z.boolean().default(true),
     /** Host tag color per host, keyed by server id; unset hosts use the accent. */
     hostColors: z.record(z.string(), z.enum(HOST_COLORS)).default({}),
+    /** The view's own search field, on by default: it filters this list in place. */
+    showSearchField: z.boolean().default(true),
     /** Show workspaces marked as background. */
     showBackground: z.boolean().default(false),
     /** Show the last activity time on the right of line 1. */

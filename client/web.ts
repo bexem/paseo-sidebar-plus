@@ -11,13 +11,30 @@ declare const window: {
   getComputedStyle(element: DomElement): { backgroundColor: string };
   addEventListener(type: "click", listener: (event: DomEvent) => void, capture: boolean): void;
   removeEventListener(type: "click", listener: (event: DomEvent) => void, capture: boolean): void;
+  addEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
+  removeEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
 };
 interface DomEvent {
   stopPropagation(): void;
   preventDefault(): void;
 }
+interface KeyEvent {
+  key: string;
+}
 
 const IS_WEB = Platform.OS === "web";
+
+/** Web: run `onEscape` while `active`, so a popover or tooltip can be dismissed from the keyboard. */
+export function useEscapeKey(active: boolean, onEscape: () => void): void {
+  useEffect(() => {
+    if (!IS_WEB || !active) return;
+    const onKey = (event: KeyEvent) => {
+      if (event.key === "Escape") onEscape();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, onEscape]);
+}
 
 export async function openExternal(url: string): Promise<void> {
   if (IS_WEB) {

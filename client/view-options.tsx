@@ -19,10 +19,11 @@ import {
   ROW_FIELDS,
 } from "../shared/display-settings";
 import { useHosts } from "@getpaseo/plugin/client";
-import { type FilterKind, type Filters, UNLABELLED_KEY } from "../shared/filters";
+import { type FilterKind, type Filters, UNLABELLED_KEY, hasActiveFilters } from "../shared/filters";
 import { useDisplaySettings } from "./display-settings";
 import { hostColorValue } from "./group-editor";
 import { type MessageKey, type Translate, useT } from "./i18n";
+import { useEscapeKey } from "./web";
 
 const FIELD_LABELS: Record<RowField, MessageKey> = {
   branch: "fields.branch",
@@ -69,6 +70,10 @@ const SORT_OPTIONS: readonly Option<SortOrder>[] = [
   { label: "options.created", value: "created" },
 ];
 
+/** Manual is an extra value on the Order row; it is not a sort. */
+type OrderValue = SortOrder | "manual";
+const ORDER_OPTIONS: readonly Option<OrderValue>[] = [...SORT_OPTIONS, { label: "options.manual", value: "manual" }];
+
 const OPEN_TOP_OPTIONS: readonly Option<ProjectClickAction>[] = [
   { label: "options.off", value: "off" },
   { label: "options.on", value: "single" },
@@ -95,6 +100,8 @@ const INDENT_OPTIONS: readonly Option<Indentation>[] = [
 const ROW_HEIGHT = 34;
 /** Every segmented control has the same width, split evenly between its segments. */
 const SEGMENTED_WIDTH = 228;
+/** The Order row has four segments, so it takes the width the other rows leave unused. */
+const ORDER_SEGMENTED_WIDTH = 268;
 /** Child rows sit under their section heading. */
 const SECTION_INDENT = 12;
 
@@ -141,6 +148,7 @@ function Segmented<Value extends string>({
   disabled,
   theme,
   label,
+  width = SEGMENTED_WIDTH,
 }: {
   options: readonly Option<Value>[];
   value: Value;
@@ -148,9 +156,11 @@ function Segmented<Value extends string>({
   disabled: boolean;
   theme: PluginTheme;
   label: string;
+  /** Overrides the shared width, for controls with more options than the rest. */
+  width?: number;
 }) {
   const t = useT();
-  const segmentWidth = (SEGMENTED_WIDTH - TRACK_PADDING * 2) / options.length;
+  const segmentWidth = (width - TRACK_PADDING * 2) / options.length;
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -165,7 +175,7 @@ function Segmented<Value extends string>({
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
       style={{
-        width: SEGMENTED_WIDTH,
+        width,
         height: TRACK_HEIGHT,
         flexDirection: "row",
         padding: TRACK_PADDING,
@@ -251,10 +261,37 @@ function SectionTitle({ title, theme }: { title: string; theme: PluginTheme }) {
   );
 }
 
-function OptionRow({ label, theme, children }: { label: string; theme: PluginTheme; children: ReactNode }) {
+function OptionRow({
+  label,
+  small = false,
+  theme,
+  children,
+}: {
+  label: string;
+  /** A dependent row: smaller text, less height, muted label. */
+  small?: boolean;
+  theme: PluginTheme;
+  children: ReactNode;
+}) {
   return (
-    <View style={{ minHeight: ROW_HEIGHT, marginVertical: 2, flexDirection: "row", alignItems: "center", gap: 12 }}>
-      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: 13 }}>
+    <View
+      style={{
+        minHeight: small ? 28 : ROW_HEIGHT,
+        marginVertical: small ? 0 : 2,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          color: small ? theme.colors.foregroundMuted : theme.colors.foreground,
+          fontSize: small ? 12 : 13,
+        }}
+      >
         {label}
       </Text>
       {children}
@@ -631,6 +668,89 @@ function filterSummary(
 
 const hostCount = (t: Translate) => (count: number) => t("filter.hostCount", { count });
 
+/** How long the pointer rests on an icon before its tooltip shows. */
+const TOOLTIP_DELAY = 500;
+
+/** One icon button in the view header: a hover fill, the accent when it stands for a state that is on, and a tooltip on hover. */
+function HeaderButton({
+  label,
+  active = false,
+  onPress,
+  theme,
+  children,
+}: {
+  label: string;
+  /** Highlighted: the control's state is on (an icon that toggles something). */
+  active?: boolean;
+  onPress(): void;
+  theme: PluginTheme;
+  /** The glyph, drawn in the color the button's state calls for. */
+  children(color: string): ReactNode;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  /** Set once the pointer or keyboard focus has rested on the button: the tooltip waits, the fill does not. */
+  const [tipShown, setTipShown] = useState(false);
+  const resting = hovered || focused;
+  useEffect(() => {
+    if (!resting) {
+      setTipShown(false);
+      return;
+    }
+    const timer = setTimeout(() => setTipShown(true), TOOLTIP_DELAY);
+    return () => clearTimeout(timer);
+  }, [resting]);
+  useEscapeKey(tipShown, () => setTipShown(false));
+  return (
+    <View style={{ position: "relative" }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={() => {
+          setHovered(false);
+          onPress();
+        }}
+        onHoverIn={() => setHovered(true)}
+        onHoverOut={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={({ pressed }) => ({
+          width: 28,
+          height: 28,
+          borderRadius: 6,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: active || pressed || resting ? theme.colors.surface2 : "transparent",
+        })}
+      >
+        {children(active ? theme.colors.accent : resting ? theme.colors.foreground : theme.colors.foregroundMuted)}
+      </Pressable>
+      {tipShown ? (
+        // Anchored to the button's right edge, so a tooltip on the last button cannot leave the sidebar.
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 28,
+            right: 0,
+            zIndex: 2,
+            paddingHorizontal: 6,
+            paddingVertical: 3,
+            borderRadius: 4,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface2,
+          }}
+        >
+          <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 11, lineHeight: 14 }}>
+            {label}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** "Workspaces" header with a display preferences button, matching Paseo's own sidebar header. */
 export function ViewOptionsHeader({
   theme,
@@ -642,6 +762,8 @@ export function ViewOptionsHeader({
   rightInset = 0,
   collapseByDefault,
   onCollapseByDefaultChange,
+  allCollapsed,
+  onSetAllCollapsed,
 }: {
   theme: PluginTheme;
   settings: DisplaySettings;
@@ -649,24 +771,30 @@ export function ViewOptionsHeader({
   filters: Filters;
   filterOptions: FilterOptions;
   onNewGroup(): void;
-  /** The search field, shown in place of a title, left of the header buttons. */
+  /** The search field, shown in place of a title, left of the header buttons; null hides it. */
   search: ReactNode;
   /** The list's scrollbar gutter: keeps the header buttons in line with the list's + and ⋯ buttons. */
   rightInset?: number;
   /** Device-scoped: groups, projects, and sections start collapsed; their expanded ones stay expanded. */
   collapseByDefault: boolean;
   onCollapseByDefaultChange(value: boolean): void;
+  /** Every section the list shows is folded, so the collapse button expands them instead. */
+  allCollapsed: boolean;
+  /** Folds or unfolds every section the list shows now, after `allCollapsed`. */
+  onSetAllCollapsed(value: boolean): void;
 }) {
   const t = useT();
   const [expandedFilter, setExpandedFilter] = useState<FilterKind | null>(null);
   const toggleExpanded = (kind: FilterKind) => setExpandedFilter((current) => (current === kind ? null : kind));
   const [hostColorsExpanded, setHostColorsExpanded] = useState(false);
   const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [newGroupHovered, setNewGroupHovered] = useState(false);
-  const { state, filters: storedFilters, setFieldPlacement, setOption, setHostColor, toggleFilter, clearFilters } = useDisplaySettings();
+  const { state, filters: storedFilters, setFieldPlacement, setOption, setHostColor, setOrder, toggleFilter, clearFilters } = useDisplaySettings();
   const hosts = useHosts();
   const disabled = state.status !== "ready";
+  const manualOrder = settings.grouping === "project" && settings.manualOrder;
+  /** Manual is offered only where drag order exists; labels and status keep the three sorts. */
+  const orderOptions: readonly Option<OrderValue>[] = settings.grouping === "project" ? ORDER_OPTIONS : SORT_OPTIONS;
+  const orderValue: OrderValue = manualOrder ? "manual" : settings.sort;
   const hostName = (serverId: string) => hosts.find((host) => host.serverId === serverId)?.label?.trim() || serverId;
   const projectName = (key: string) => filterOptions.projects.find((project) => project.key === key)?.title ?? key;
   const labelName = (key: string) =>
@@ -675,71 +803,93 @@ export function ViewOptionsHeader({
   const showHostFilter = hosts.length > 1;
   const showProjectFilter = filterOptions.projects.length > 1;
   const showLabelFilter = filterOptions.labels.length > 0 || storedFilters.labels.length > 0;
+  const newGroup = (
+    <HeaderButton label={t("common.newGroup")} onPress={onNewGroup} theme={theme}>
+      {(color) => <Icon name="ListPlus" size={16} color={color} />}
+    </HeaderButton>
+  );
   return (
-    <View
-      style={{
-        zIndex: 1,
-        flexDirection: "row",
-        alignItems: "center",
-        // Space between the search box and the header buttons.
-        gap: 12,
-        paddingLeft: 8,
-        paddingRight: 8 + rightInset,
-        paddingVertical: 6,
-        borderBottomWidth: 1,
-        borderBottomColor: theme.colors.border,
-      }}
-    >
-      {search}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-        {/* Groups only exist in project grouping. */}
-        {settings.grouping === "project" ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("common.newGroup")}
-            onPress={() => {
-              setNewGroupHovered(false);
-              onNewGroup();
+    <View style={{ zIndex: 1 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          // Space between the search box and the header buttons.
+          gap: 12,
+          paddingLeft: 8,
+          paddingRight: 8 + rightInset,
+          paddingVertical: 6,
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.border,
+        }}
+      >
+        {search ?? (
+          // No bar: a section label keeps the buttons anchored instead of floating alone.
+          <Text
+            numberOfLines={1}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              color: theme.colors.foregroundMuted,
+              fontSize: 11,
+              fontWeight: "600",
+              letterSpacing: 0.6,
+              textTransform: "uppercase",
             }}
-            onHoverIn={() => setNewGroupHovered(true)}
-            onHoverOut={() => setNewGroupHovered(false)}
-            style={({ pressed }) => ({
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: pressed || newGroupHovered ? theme.colors.surface2 : "transparent",
-            })}
           >
-            <Icon
-              name="ListPlus"
-              size={16}
-              color={newGroupHovered ? theme.colors.foreground : theme.colors.foregroundMuted}
-            />
-          </Pressable>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("options.preferences")}
-          onPress={() => {
-            setHovered(false);
-            setOpen(true);
-          }}
-          onHoverIn={() => setHovered(true)}
-          onHoverOut={() => setHovered(false)}
-          style={({ pressed }) => ({
-            width: 28,
-            height: 28,
-            borderRadius: 6,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: pressed || hovered ? theme.colors.surface2 : "transparent",
-          })}
-        >
-          <SlidersIcon color={hovered ? theme.colors.foreground : theme.colors.foregroundMuted} />
-        </Pressable>
+            {t("header.workspaces")}
+          </Text>
+        )}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          {/* Groups only exist in project grouping. */}
+          {settings.grouping === "project" ? newGroup : null}
+          <HeaderButton
+            label={t(allCollapsed ? "a11y.expandAll" : "a11y.collapseAll")}
+            active={allCollapsed}
+            onPress={() => onSetAllCollapsed(!allCollapsed)}
+            theme={theme}
+          >
+            {(color) => <Icon name={allCollapsed ? "UnfoldVertical" : "FoldVertical"} size={16} color={color} />}
+          </HeaderButton>
+          <HeaderButton label={t("options.preferences")} onPress={() => setOpen(true)} theme={theme}>
+            {(color) => <SlidersIcon color={color} />}
+          </HeaderButton>
+        </View>
       </View>
+      {hasActiveFilters(filters) ? (
+        // Explains why rows are missing and clears them in one press; the filters themselves stay in preferences.
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 8,
+            paddingRight: 8 + rightInset,
+            paddingVertical: 4,
+            borderBottomWidth: 1,
+            borderBottomColor: theme.colors.border,
+          }}
+        >
+          <Icon name="ListFilter" color={theme.colors.foregroundMuted} size={14} />
+          <Text
+            numberOfLines={1}
+            style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: 12 }}
+          >
+            {t("filter.active", {
+              summary: [
+                filters.hosts.length > 0 ? t("filter.kindHosts", { count: filters.hosts.length }) : null,
+                filters.projects.length > 0 ? t("filter.kindProjects", { count: filters.projects.length }) : null,
+                filters.labels.length > 0 ? t("filter.kindLabels", { count: filters.labels.length }) : null,
+              ]
+                .filter(Boolean)
+                .join(", "),
+            })}
+          </Text>
+          <HeaderButton label={t("filter.clearAll")} onPress={() => void clearFilters()} theme={theme}>
+            {(color) => <Icon name="X" size={14} color={color} />}
+          </HeaderButton>
+        </View>
+      ) : null}
       <Modal title={t("options.preferences")} open={open} onOpenChange={setOpen}>
         <Modal.Content contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, gap: 16 }}>
           <View>
@@ -938,6 +1088,13 @@ export function ViewOptionsHeader({
                 theme={theme}
               />
               <SwitchRow
+                label={t("options.searchField")}
+                value={settings.showSearchField}
+                onChange={(value) => void setOption("showSearchField", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+              <SwitchRow
                 label={t("options.showLastActivity")}
                 value={settings.showLastActivity}
                 onChange={(value) => void setOption("showLastActivity", value)}
@@ -951,15 +1108,37 @@ export function ViewOptionsHeader({
                 disabled={disabled}
                 theme={theme}
               />
-              <SwitchRow
-                label={t("options.manualOrder")}
-                value={settings.manualOrder}
-                onChange={(value) => void setOption("manualOrder", value)}
-                // Saved orders are per project, so they apply in project grouping only.
-                disabled={disabled || settings.grouping !== "project"}
-                theme={theme}
-              />
-              {/* Project headers only, so both follow the row above: project grouping only. */}
+              {/* Manual order replaces the visible sort but still uses the sort value for workspaces not yet dragged.
+                  Status sections sort by time in status, as in Paseo, so the whole row is disabled there. */}
+              <OptionRow label={t("options.order")} theme={theme}>
+                <Segmented
+                  label={t("options.order")}
+                  options={orderOptions}
+                  value={orderValue}
+                  onChange={(value) => {
+                    // Outside project grouping the row offers sorts only, and picking one must leave
+                    // Manual alone, or switching back finds the dragged order switched off.
+                    if (settings.grouping === "project") void setOrder(value);
+                    else if (value !== "manual") void setOption("sort", value);
+                  }}
+                  disabled={disabled || settings.grouping === "status"}
+                  width={ORDER_SEGMENTED_WIDTH}
+                  theme={theme}
+                />
+              </OptionRow>
+              {manualOrder ? (
+                <OptionRow small label={t("options.newWorkspaces")} theme={theme}>
+                  <Segmented
+                    label={t("options.newWorkspaces")}
+                    options={SORT_OPTIONS}
+                    value={settings.sort}
+                    onChange={(value) => void setOption("sort", value)}
+                    disabled={disabled}
+                    theme={theme}
+                  />
+                </OptionRow>
+              ) : null}
+              {/* Project headers only: project grouping only. */}
               <OptionRow label={t("options.openTopWorkspace")} theme={theme}>
                 <Segmented
                   label={t("options.openTopWorkspace")}
@@ -967,19 +1146,6 @@ export function ViewOptionsHeader({
                   value={settings.openTopWorkspaceOn}
                   onChange={(value) => void setOption("openTopWorkspaceOn", value)}
                   disabled={disabled || settings.grouping !== "project"}
-                  theme={theme}
-                />
-              </OptionRow>
-              {/* Manual order replaces the sort; it still places workspaces not yet dragged. Status sections sort by time in status, as in Paseo. */}
-              <OptionRow label={t("options.sort")} theme={theme}>
-                <Segmented
-                  label={t("options.sort")}
-                  options={SORT_OPTIONS}
-                  value={settings.sort}
-                  onChange={(value) => void setOption("sort", value)}
-                  disabled={
-                    disabled || settings.grouping === "status" || (settings.grouping === "project" && settings.manualOrder)
-                  }
                   theme={theme}
                 />
               </OptionRow>

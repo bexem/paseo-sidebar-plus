@@ -1,7 +1,7 @@
 import type { PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { type WorkspaceRef, useHosts, useProjects, useWorkspaces } from "@getpaseo/plugin/client";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { type DisplaySettings, LIST_INSET, type ProjectClickAction, type SortOrder, densityMetrics, displaySettings } from "../shared/display-settings";
@@ -674,6 +674,10 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
   const [query, setQuery] = useState("");
   const search = normalizeQuery(query);
   const searching = search !== "";
+  // Hiding the field drops its query, or the list stays filtered with no field left to clear it.
+  useEffect(() => {
+    if (!settings.showSearchField) setQuery("");
+  }, [settings.showSearchField]);
   /** undefined: editor closed; null: creating; a group: editing it. */
   const [editing, setEditing] = useState<Group | null | undefined>(undefined);
   /** When creating (`editing` null): the top-level group the new group goes under, or null for a top-level group. */
@@ -1016,6 +1020,46 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
     [pinned, grouping, projects, groupsDoc, flatSections],
   );
   const activeSpot = spotOf(activeKey);
+  /** Every section the list shows now, for the header's collapse-all button. */
+  const shownTargets = useMemo(() => {
+    const pinnedShowing = pinned.length > 0;
+    // Sections own their rows in label and status grouping, so a bulk action there leaves the
+    // projects' own fold state alone: switching back to project grouping must look unchanged.
+    if (grouping !== "project")
+      return {
+        groups: [],
+        projects: [],
+        sections: flatSections.map((section) => section.key),
+        pinned: pinnedShowing,
+      };
+    return {
+      // Subgroups too: expanding a group must not leave a folded subgroup inside it.
+      groups: visibleGroups.flatMap((group) => [group.id, ...subgroupsOf(groupsDoc, group.id).map((subgroup) => subgroup.id)]),
+      projects: projects.map((project) => String(project.key)),
+      sections: [],
+      pinned: pinnedShowing,
+    };
+  }, [grouping, visibleGroups, groupsDoc, projects, flatSections, pinned]);
+  /**
+   * What the list draws at its top level: groups and ungrouped projects, or status and label sections.
+   * Folded groups hide their projects, so those do not decide whether everything on screen is folded.
+   */
+  const topLevel = useMemo(
+    () =>
+      grouping === "project"
+        ? [
+            ...visibleGroups.map((group) => ({ kind: "groups" as const, id: group.id })),
+            ...ungrouped.map((project) => ({ kind: "projects" as const, id: String(project.key) })),
+          ]
+        : flatSections.map((section) => ({ kind: "sections" as const, id: section.key })),
+    [grouping, visibleGroups, ungrouped, flatSections],
+  );
+  const pinnedShowing = pinned.length > 0;
+  /** True when every section on screen is folded: the header button then expands instead. */
+  const allCollapsed =
+    (topLevel.length > 0 || pinnedShowing) &&
+    topLevel.every((entry) => isCollapsed(entry.kind, entry.id)) &&
+    (!pinnedShowing || pinnedCollapsed);
   /** The most recently prompted workspace on display. */
   const latestRef = latestOrder[0]?.items[0] ?? null;
   const latestKey = latestRef?.key ?? null;
@@ -1332,12 +1376,17 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
           filters={filters}
           filterOptions={{ projects: projectOptions, labels: labelOptions }}
           onNewGroup={() => newGroup()}
-          search={<SearchBox value={query} onChange={setQuery} theme={theme} />}
+          search={settings.showSearchField ? <SearchBox value={query} onChange={setQuery} theme={theme} /> : null}
           rightInset={scrollbarGutter}
           collapseByDefault={collapse.collapsedByDefault}
           onCollapseByDefaultChange={(value) => {
             reveal.resetAll();
             void collapse.setDefaultCollapsed(value);
+          }}
+          allCollapsed={allCollapsed}
+          onSetAllCollapsed={(value) => {
+            reveal.resetAll();
+            void collapseControls.setAllCollapsed(shownTargets, value);
           }}
         />
         <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>

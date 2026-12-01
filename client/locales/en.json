@@ -3,6 +3,9 @@
     "title": "Sidebar+",
     "description": "Projects and workspaces, organized your way"
   },
+  "header": {
+    "workspaces": "Workspaces"
+  },
   "common": {
     "back": "Back",
     "cancel": "Cancel",
@@ -110,7 +113,9 @@
     "icon": "Icon: {{icon}}",
     "hostColor": "Host color: {{color}}",
     "option": "{{name}}: {{value}}",
-    "filter": "{{name}} filter: {{value}}"
+    "filter": "{{name}} filter: {{value}}",
+    "collapseAll": "Collapse all sections",
+    "expandAll": "Expand all sections"
   },
   "pinned": {
     "title": "Pinned",
@@ -204,7 +209,15 @@
     "projectCount_one": "{{count}} project",
     "projectCount_other": "{{count}} projects",
     "labelCount_one": "{{count}} label",
-    "labelCount_other": "{{count}} labels"
+    "labelCount_other": "{{count}} labels",
+    "active": "Filtered: {{summary}}",
+    "clearAll": "Clear filters",
+    "kindHosts_one": "{{count}} host",
+    "kindHosts_other": "{{count}} hosts",
+    "kindProjects_one": "{{count}} project",
+    "kindProjects_other": "{{count}} projects",
+    "kindLabels_one": "{{count}} label",
+    "kindLabels_other": "{{count}} labels"
   },
   "options": {
     "preferences": "Display preferences",
@@ -217,9 +230,10 @@
     "hostColors": "Host colors",
     "showBackground": "Show background workspaces",
     "showLastActivity": "Show last activity",
-    "manualOrder": "Manual order",
+    "order": "Order",
+    "manual": "Manual",
+    "newWorkspaces": "New workspaces",
     "openTopWorkspace": "Open top workspace",
-    "sort": "Sort",
     "checks": "Checks",
     "rowTitle": "Row title",
     "groupBy": "Group by",
@@ -249,6 +263,7 @@
     "collapseByDefault": "Collapse sections by default",
     "sectionRows": "Rows per section",
     "sectionAge": "Hide older than (days)",
+    "searchField": "Search field",
     "on": "On"
   },
   "bulkArchive": {
