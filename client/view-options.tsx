@@ -9,6 +9,7 @@ import {
   type Grouping,
   type HostColor,
   type Indentation,
+  type ProjectClickAction,
   type RowField,
   type RowHeight,
   type SortOrder,
@@ -66,6 +67,11 @@ const SORT_OPTIONS: readonly Option<SortOrder>[] = [
   { label: "options.name", value: "name" },
   { label: "options.activity", value: "lastActivity" },
   { label: "options.created", value: "created" },
+];
+
+const OPEN_TOP_OPTIONS: readonly Option<ProjectClickAction>[] = [
+  { label: "options.off", value: "off" },
+  { label: "options.on", value: "single" },
 ];
 
 const TEXT_SIZE_OPTIONS: readonly Option<TextSize>[] = [
@@ -953,6 +959,17 @@ export function ViewOptionsHeader({
                 disabled={disabled || settings.grouping !== "project"}
                 theme={theme}
               />
+              {/* Project headers only, so both follow the row above: project grouping only. */}
+              <OptionRow label={t("options.openTopWorkspace")} theme={theme}>
+                <Segmented
+                  label={t("options.openTopWorkspace")}
+                  options={OPEN_TOP_OPTIONS}
+                  value={settings.openTopWorkspaceOn}
+                  onChange={(value) => void setOption("openTopWorkspaceOn", value)}
+                  disabled={disabled || settings.grouping !== "project"}
+                  theme={theme}
+                />
+              </OptionRow>
               {/* Manual order replaces the sort; it still places workspaces not yet dragged. Status sections sort by time in status, as in Paseo. */}
               <OptionRow label={t("options.sort")} theme={theme}>
                 <Segmented
