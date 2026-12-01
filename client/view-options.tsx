@@ -700,14 +700,19 @@ function HeaderButton({
     const timer = setTimeout(() => setTipShown(true), TOOLTIP_DELAY);
     return () => clearTimeout(timer);
   }, [resting]);
-  useEscapeKey(tipShown, () => setTipShown(false));
+  /** Ends the rest, which hides the tooltip or cancels its timer. Web: a mouse click also focuses the button. */
+  const dismiss = () => {
+    setHovered(false);
+    setFocused(false);
+  };
+  useEscapeKey(resting, dismiss);
   return (
     <View style={{ position: "relative" }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={() => {
-          setHovered(false);
+          dismiss();
           onPress();
         }}
         onHoverIn={() => setHovered(true)}
@@ -862,10 +867,12 @@ export function ViewOptionsHeader({
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 8,
-            paddingLeft: 8,
+            // Icon and text line up with the search icon and placeholder (header padding 8 + box border 1 + box padding 8);
+            // the vertical padding matches the header row's height.
+            gap: 6,
+            paddingLeft: 17,
             paddingRight: 8 + rightInset,
-            paddingVertical: 4,
+            paddingVertical: 6,
             borderBottomWidth: 1,
             borderBottomColor: theme.colors.border,
           }}
